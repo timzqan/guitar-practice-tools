@@ -786,6 +786,7 @@ private func normalizeReaderWindow() {
 }
 
 private var readerKeyMonitor: Any?
+private var readerFlagsMonitor: Any?
 private var screenObserver: Any?
 
 struct ContentView: View {
@@ -828,6 +829,10 @@ struct ContentView: View {
             if let m = readerKeyMonitor {
                 NSEvent.removeMonitor(m)
                 readerKeyMonitor = nil
+            }
+            if let f = readerFlagsMonitor {
+                NSEvent.removeMonitor(f)
+                readerFlagsMonitor = nil
             }
         }
         .onChange(of: model.fileName) { _, _ in updateWindowTitle() }
@@ -905,6 +910,24 @@ struct ContentView: View {
             default:
                 return event
             }
+        }
+
+        // Fn 键当作「向上」：按下 Fn 时滚动一屏（逐页模式则上一页）
+        readerFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+            guard let win = NSApp.keyWindow, win.title.hasPrefix("曲谱阅读器") else { return event }
+            guard event.keyCode == 63, event.modifierFlags.contains(.function) else { return event }
+            let m = ReaderModel.shared
+            if m.autoScrollActive || m.autoScrollPaused {
+                if m.autoScrollPaused { m.resumeAutoScroll() }
+                m.scrollHalfViewport(-1)
+                return nil
+            }
+            if m.pageMode == .single {
+                m.prevPage()
+            } else {
+                m.scrollHalfViewport(-1)
+            }
+            return nil
         }
     }
 
