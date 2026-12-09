@@ -30,6 +30,7 @@ extension NSColor {
 struct ScrollRequest {
     let id: Int
     let points: CGFloat   // 正数向下滚动
+    var dx: CGFloat = 0   // 横向微调（非 0 时不再自动居中）
 }
 
 enum PageMode: Hashable {
@@ -149,6 +150,12 @@ final class ReaderModel: ObservableObject {
         }
         pageMode = mode
         savePageIndex()
+    }
+
+    /// 微调：每次按键移动少量像素（连按/长按会逐步累积）
+    func nudge(dx: CGFloat, dy: CGFloat) {
+        scrollSeq += 1
+        scrollRequest = ScrollRequest(id: scrollSeq, points: dy, dx: dx)
     }
 
     func scrollHalfViewport(_ direction: CGFloat) {
@@ -735,8 +742,14 @@ struct CanvasView: NSViewRepresentable {
                 guard let doc = scroll.documentView else { return }
                 let clip = scroll.contentView
                 let maxY = max(0, doc.frame.height - clip.bounds.height)
+                let maxX = max(0, doc.frame.width - clip.bounds.width)
                 let target = min(max(0, clip.bounds.origin.y + req.points), maxY)
-                let x = max(0, (doc.frame.width - clip.bounds.width) / 2)
+                let x: CGFloat
+                if req.dx != 0 {
+                    x = min(max(0, clip.bounds.origin.x + req.dx), maxX)
+                } else {
+                    x = max(0, (doc.frame.width - clip.bounds.width) / 2)
+                }
                 clip.scroll(to: NSPoint(x: x, y: target))
                 scroll.reflectScrolledClipView(clip)
             }
@@ -911,28 +924,45 @@ struct ContentView: View {
                 }
             }
 
-            let cmdArrow = flags == [.command] && (event.keyCode == 125 || event.keyCode == 126)
+            let cmdArrow = flags == [.command] && (event.keyCode == 123 || event.keyCode == 124
+                                                || event.keyCode == 125 || event.keyCode == 126)
             guard flags.isEmpty || cmdArrow else { return event }
             let m = ReaderModel.shared
-            if m.pageMode == .continuous {
+
+            // ⌘ + 方向键 = 大幅移动（保持原样）；空格 = 大幅向下
+            if cmdArrow {
                 switch event.keyCode {
-                case 126:                     // ↑
-                    m.scrollHalfViewport(-1)
-                    return nil
-                case 125, 49:                 // ↓ / 空格
-                    m.scrollHalfViewport(1)
-                    return nil
+                case 126, 123:
+                    if m.pageMode == .single { m.prevPage() } else { m.scrollHalfViewport(-1) }
+                case 125, 124:
+                    if m.pageMode == .single { m.nextPage() } else { m.scrollHalfViewport(1) }
                 default:
-                    return event
+                    break
                 }
-            }
-            guard m.pageMode == .single else { return event }
-            switch event.keyCode {
-            case 123, 126:      // ← ↑
-                m.prevPage()
                 return nil
-            case 124, 125, 49:  // → ↓ / 空格
-                m.nextPage()
+            }
+
+            // 方向键 = 微微移动（长按连续触发）
+            let micro: CGFloat = 24
+            switch event.keyCode {
+            case 126:     // ↑
+                m.nudge(dx: 0, dy: -micro)
+                return nil
+            case 125:     // ↓
+                m.nudge(dx: 0, dy: micro)
+                return nil
+            case 123:     // ←
+                m.nudge(dx: -micro, dy: 0)
+                return nil
+            case 124:     // →
+                m.nudge(dx: micro, dy: 0)
+                return nil
+            case 49:      // 空格 = 大幅向下（连续模式滚动一屏，逐页模式下一页）
+                if m.pageMode == .single {
+                    m.nextPage()
+                } else {
+                    m.scrollHalfViewport(1)
+                }
                 return nil
             default:
                 return event
