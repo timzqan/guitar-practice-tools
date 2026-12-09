@@ -787,6 +787,7 @@ private func normalizeReaderWindow() {
 
 private var readerKeyMonitor: Any?
 private var readerFlagsMonitor: Any?
+private var mouseMonitor: Any?
 private var screenObserver: Any?
 
 struct ContentView: View {
@@ -826,6 +827,10 @@ struct ContentView: View {
             }
         }
         .onDisappear {
+            if let m = mouseMonitor {
+                NSEvent.removeMonitor(m)
+                mouseMonitor = nil
+            }
             if let m = readerKeyMonitor {
                 NSEvent.removeMonitor(m)
                 readerKeyMonitor = nil
@@ -848,7 +853,11 @@ struct ContentView: View {
 
     private func installKeyMonitor() {
         guard readerKeyMonitor == nil else { return }
+        // 轻点 Command（很多非标准键盘的 Fn 发的是 Command）视为“向上”
+        var cmdTapAt: TimeInterval = 0
+        var cmdTapUsed = false
         readerKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            cmdTapUsed = true
             guard let win = NSApp.keyWindow, win.title.hasPrefix("曲谱阅读器") else { return event }
             let flags = event.modifierFlags
                 .intersection(.deviceIndependentFlagsMask)
@@ -885,7 +894,8 @@ struct ContentView: View {
                 }
             }
 
-            guard flags.isEmpty else { return event }
+            let cmdArrow = flags == [.command] && (event.keyCode == 125 || event.keyCode == 126)
+            guard flags.isEmpty || cmdArrow else { return event }
             let m = ReaderModel.shared
             if m.pageMode == .continuous {
                 switch event.keyCode {
@@ -912,22 +922,54 @@ struct ContentView: View {
             }
         }
 
-        // Fn 键当作「向上」：按下 Fn 时滚动一屏（逐页模式则上一页）
-        readerFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
-            guard let win = NSApp.keyWindow, win.title.hasPrefix("曲谱阅读器") else { return event }
-            guard event.keyCode == 63, event.modifierFlags.contains(.function) else { return event }
+        // 「向上」动作：Fn(63) 按下，或轻点 Command（非标准键盘的 Fn 常映射为 Command）
+        func scrollUp() {
             let m = ReaderModel.shared
             if m.autoScrollActive || m.autoScrollPaused {
                 if m.autoScrollPaused { m.resumeAutoScroll() }
                 m.scrollHalfViewport(-1)
-                return nil
+                return
             }
             if m.pageMode == .single {
                 m.prevPage()
             } else {
                 m.scrollHalfViewport(-1)
             }
-            return nil
+        }
+
+        readerFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+            guard let win = NSApp.keyWindow, win.title.hasPrefix("曲谱阅读器") else { return event }
+
+            // 标准键盘的 Fn
+            if event.keyCode == 63 {
+                if event.modifierFlags.contains(.function) {
+                    scrollUp()
+                    return nil
+                }
+                return event
+            }
+
+            // 非标准键盘：Fn 映射成 Command，轻点（≤0.35s 且未组合其他键）= 向上
+            if event.keyCode == 55 {
+                if event.modifierFlags.contains(.command) {
+                    cmdTapAt = Date().timeIntervalSince1970
+                    cmdTapUsed = false
+                } else if cmdTapAt > 0, !cmdTapUsed,
+                          Date().timeIntervalSince1970 - cmdTapAt <= 0.35 {
+                    cmdTapAt = 0
+                    scrollUp()
+                    return nil
+                } else {
+                    cmdTapAt = 0
+                }
+            }
+            return event
+        }
+
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
+            cmdTapUsed = true
+            return event
         }
     }
 
