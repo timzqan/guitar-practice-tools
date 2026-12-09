@@ -763,7 +763,8 @@ struct CanvasView: NSViewRepresentable {
                 let clip = scroll.contentView
                 let maxY = max(0, doc.frame.height - clip.bounds.height)
                 let target = min(max(0, anchor * model.zoom), maxY)
-                clip.scroll(to: NSPoint(x: 0, y: target))
+                let x = max(0, (doc.frame.width - clip.bounds.width) / 2)
+                clip.scroll(to: NSPoint(x: x, y: target))
                 scroll.reflectScrolledClipView(clip)
             }
         }
@@ -776,7 +777,8 @@ struct CanvasView: NSViewRepresentable {
                 guard let doc = scroll.documentView else { return }
                 let clip = scroll.contentView
                 let maxY = max(0, doc.frame.height - clip.bounds.height)
-                clip.scroll(to: NSPoint(x: 0, y: CGFloat(frac) * maxY))
+                let x = max(0, (doc.frame.width - clip.bounds.width) / 2)
+                clip.scroll(to: NSPoint(x: x, y: CGFloat(frac) * maxY))
                 scroll.reflectScrolledClipView(clip)
             }
         }
