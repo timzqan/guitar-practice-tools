@@ -350,7 +350,7 @@ final class ReaderModel: ObservableObject {
         if shouldFit {
             self.applyFit()
         } else {
-            self.zoom = 1.25
+            self.zoom = 1.30
         }
         if let r = restore { self.restoreFraction = r }
         self.centerToken += 1
@@ -943,7 +943,7 @@ struct ContentView: View {
             }
 
             // 方向键 = 微微移动（长按连续触发）
-            let micro: CGFloat = 24
+            let micro: CGFloat = 10
             switch event.keyCode {
             case 126:     // ↑
                 m.nudge(dx: 0, dy: -micro)
