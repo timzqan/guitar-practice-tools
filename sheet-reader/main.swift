@@ -569,6 +569,22 @@ final class CanvasScrollView: NSScrollView {
         doc.setFrameOrigin(NSPoint(x: 0, y: 0))
         onLayout?(visibleW)
     }
+
+    /// 滚轮/触控板只做上下滚动：把横向分量清零后再交给系统处理
+    override func scrollWheel(with event: NSEvent) {
+        guard let cg = event.cgEvent?.copy() else {
+            super.scrollWheel(with: event)
+            return
+        }
+        cg.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: 0)
+        cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: 0)
+        cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: 0)
+        if let adjusted = NSEvent(cgEvent: cg) {
+            super.scrollWheel(with: adjusted)
+        } else {
+            super.scrollWheel(with: event)
+        }
+    }
 }
 
 final class CanvasDocumentView: NSView {
@@ -646,6 +662,7 @@ struct CanvasView: NSViewRepresentable {
         let scroll = CanvasScrollView()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
+        scroll.horizontalScrollElasticity = .none
         scroll.allowsMagnification = false
         scroll.backgroundColor = .windowBackgroundColor
         scroll.contentView.backgroundColor = .windowBackgroundColor
